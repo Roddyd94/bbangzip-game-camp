@@ -1,3 +1,5 @@
+using System.Linq;
+using Unity.AppUI.Core;
 using UnityEngine;
 
 public sealed class LapTimingSession : MonoBehaviour, IEventSubscriber<TrackGateTriggerData>,
@@ -69,49 +71,68 @@ public sealed class LapTimingSession : MonoBehaviour, IEventSubscriber<TrackGate
     /// <summary>주행 중 체크포인트를 통과했을 때 구간 기록과 다음 체크포인트를 갱신합니다.</summary>
     private void HandleCheckpoint(TrackGateTriggerData gate, TrackGateTrigger trigger, double now)
     {
-        if (gate.GateIndex == nextCheckpoint && nextCheckpoint <= checkpoints.Length
-            && checkpoints[nextCheckpoint - 1] is Collider checkpoint && checkpoint != null
-            && checkpoint.gameObject == trigger.gameObject)
-        {
-            var sector = new SectorCheckData(playerKart, currentLap, nextCheckpoint, now - sectorStartedAt);
-            sectorStartedAt = now;
-            nextCheckpoint++;
-            EventBus.Instance.Publish(this, new EventData<SectorCheckData>(EventType.SectorChecked, sector));
-        }
+        // TODO: 기대한 순번과 등록된 체크포인트가 모두 일치하는 통과만 처리하세요.
+        // 유효한 통과의 구간 시간을 계산하고, 다음 구간에 사용할 상태를 갱신한 뒤 SectorChecked를 발행하세요.
+
+        if (gate.GateIndex != nextCheckpoint)
+            return;
+
+        if (gate.VehicleBody != playerKart)
+            return;
+
+        if (checkpoints.Length > gate.GateIndex - 1 && checkpoints[gate.GateIndex - 1]?.GetComponent<TrackGateTrigger>() != trigger)
+            return;
+
+        double sectionTime = now - sectorStartedAt;
+        sectorStartedAt = now;
+        nextCheckpoint = (nextCheckpoint + 1) % (checkpoints.Length + 1);
+
+        EventBus.Instance.Publish(this,
+            new EventData<SectorCheckData>(
+                EventType.SectorChecked,
+                new SectorCheckData(playerKart, currentLap, gate.GateIndex, sectionTime)));
     }
 
     /// <summary>주행 중 시작선을 다시 통과했을 때 현재 랩을 판정하고 다음 진행을 결정합니다.</summary>
     private void HandleLapCrossing(double now)
     {
-        if (nextCheckpoint <= checkpoints.Length)
+        // TODO: 체크포인트가 누락됐으면 같은 랩을 다시 시작하고 LapInvalidated를 발행하세요.
+        // 정상 완주면 랩 시간과 마지막 구간 시간을 계산하고 최고 기록을 갱신하세요.
+        // 정해진 랩 수를 채웠다면 FinishRace를 호출하고, 나머지는 다음 랩을 시작해 LapChecked를 발행하세요.
+
+        if (0 != nextCheckpoint)
         {
-            int expectedCheckpoint = nextCheckpoint;
-            nextCheckpoint = 1;
             lapStartedAt = now;
             sectorStartedAt = now;
 
-            var invalidated = new LapInvalidatedData(playerKart, currentLap, expectedCheckpoint, lapStartedAt);
-            EventBus.Instance.Publish(this, new EventData<LapInvalidatedData>(EventType.LapInvalidated, invalidated));
+            EventBus.Instance.Publish(this,
+                new EventData<LapInvalidatedData>(
+                    EventType.LapInvalidated,
+                    new LapInvalidatedData(playerKart, currentLap, nextCheckpoint, lapStartedAt)));
+
+            nextCheckpoint = 1;
             return;
         }
 
-        double lastTime = now - lapStartedAt;
-        double lastSectorTime = now - sectorStartedAt;
-        double bestTime = System.Math.Min(bestLapTime ?? lastTime, lastTime);
-        bestLapTime = bestTime;
-        if (currentLap >= totalLaps)
-        {
-            FinishRace(now, lastTime, lastSectorTime);
-            return;
-        }
-
-        currentLap++;
-        lapStartedAt = now;
-        sectorStartedAt = now;
         nextCheckpoint = 1;
 
-        var result = new LapCheckData(playerKart, currentLap, lapStartedAt, lastTime, lastSectorTime, bestTime);
-        EventBus.Instance.Publish(this, new EventData<LapCheckData>(EventType.LapChecked, result));
+        double lapTime = now - lapStartedAt;
+        double sectorTime = now - sectorStartedAt;
+        lapStartedAt = now;
+        sectorStartedAt = now;
+
+        if (bestLapTime == null)
+            bestLapTime = lapTime;
+        else
+            bestLapTime = bestLapTime.Value < lapTime ? bestLapTime.Value : lapTime;
+
+        if (currentLap >= totalLaps)
+            FinishRace(now, lapTime, sectorTime);
+        else
+            EventBus.Instance.Publish(this,
+                new EventData<LapCheckData>(
+                    EventType.LapChecked,
+                    new LapCheckData(playerKart, ++currentLap, now, lapTime, sectorTime, bestLapTime.Value)));
     }
 
     private void FinishRace(double now, double lastLapTime, double lastSectorTime)
