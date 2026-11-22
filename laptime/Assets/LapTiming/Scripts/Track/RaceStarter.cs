@@ -16,6 +16,8 @@ public sealed class RaceStarter : MonoBehaviour
     private KartCommandDriver playerDriver;
     private KartCommandDriver aiDriver;
     private KartAiDriveSource aiSource;
+    private BehaviorGraphAgent aiBehaviorAgent;
+    private bool replayPending;
     private NavMeshData navigationData;
     private NavMeshDataInstance navigationInstance;
 
@@ -42,6 +44,11 @@ public sealed class RaceStarter : MonoBehaviour
         aiSource = aiDriver.gameObject.AddComponent<KartAiDriveSource>();
         aiSource.Configure(track);
 
+        playerDriver.UseExternalTick();
+        aiDriver.UseExternalTick();
+        playerDriver.BeginRecording();
+        aiDriver.BeginRecording();
+
         // The spline renderer creates its mesh at runtime.
         yield return null;
         BuildRoadNavigation();
@@ -50,11 +57,58 @@ public sealed class RaceStarter : MonoBehaviour
 
     private void ReleaseKarts()
     {
+        aiSource.ResetProgress();
         aiDriver.UseDriveSource(aiSource);
         if (aiBehavior != null)
-            aiDriver.gameObject.AddComponent<BehaviorGraphAgent>().Graph = aiBehavior;
+        {
+            aiBehaviorAgent = aiDriver.gameObject.AddComponent<BehaviorGraphAgent>();
+            aiBehaviorAgent.Graph = aiBehavior;
+        }
 
         playerDriver.SetPlayerInputEnabled(true);
+    }
+
+    private void FixedUpdate()
+    {
+        if (aiDriver == null)
+            return;
+
+        if (replayPending)
+        {
+            // Restore both bodies before either kart performs its first suspension raycasts.
+            playerDriver.PrepareTick();
+            aiDriver.PrepareTick();
+            Physics.SyncTransforms();
+            replayPending = false;
+        }
+
+        float step = Time.fixedDeltaTime;
+        playerDriver.ExecuteTick(step);
+        aiDriver.ExecuteTick(step);
+    }
+
+    internal bool PlayRaceReplay()
+    {
+        playerDriver.SetPlayerInputEnabled(false);
+        if (aiDriver == null)
+            return false;
+
+        KartReplay playerReplay = playerDriver.EndRecording();
+        KartReplay aiReplay = aiDriver.EndRecording();
+        if (playerReplay == null || aiReplay == null || playerReplay.commands.Count == 0
+            || playerReplay.commands.Count != aiReplay.commands.Count
+            || !Mathf.Approximately(playerReplay.fixedStep, Time.fixedDeltaTime)
+            || !Mathf.Approximately(aiReplay.fixedStep, Time.fixedDeltaTime))
+            return false;
+
+        if (aiBehaviorAgent != null)
+            aiBehaviorAgent.enabled = false;
+
+        aiDriver.SetPlayerInputEnabled(false);
+        bool playerStarted = playerDriver.PlayReplay(playerReplay);
+        bool aiStarted = aiDriver.PlayReplay(aiReplay);
+        replayPending = playerStarted && aiStarted;
+        return replayPending;
     }
 
     private void BuildRoadNavigation()

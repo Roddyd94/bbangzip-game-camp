@@ -9,36 +9,70 @@ public sealed class KartCommandDriver : MonoBehaviour
     private KartPlayerDriveSource playerSource;
     private KartReplayDriveSource replaySource;
     private IKartDriveSource activeSource;
+    private KartMotor motor;
+    private Rigidbody body;
+    private KartReplay recording;
+    private bool externallyTicked;
 
     private void Awake()
     {
-        var motor = GetComponent<KartMotor>();
-        var body = GetComponent<Rigidbody>();
-        playerSource = new KartPlayerDriveSource(motor, body, inputActions);
-        replaySource = new KartReplayDriveSource(motor, body);
+        motor = GetComponent<KartMotor>();
+        body = GetComponent<Rigidbody>();
+        playerSource = new KartPlayerDriveSource(inputActions);
+        replaySource = new KartReplayDriveSource(body);
         activeSource = playerSource;
     }
 
-    private void OnEnable() => activeSource.Activate();
+    private void OnEnable()
+    {
+        playerSource.SetActive(activeSource == playerSource);
+    }
 
-    private void OnDisable() => activeSource.Deactivate();
+    private void OnDisable()
+    {
+        playerSource.SetActive(false);
+        replaySource.ReleaseFinalPose();
+    }
 
     private void OnDestroy() => playerSource.Dispose();
 
     private void FixedUpdate()
     {
-        float step = Time.fixedDeltaTime;
-        if (activeSource.Tick(step))
+        if (externallyTicked)
             return;
 
-        if (!playerSource.InputEnabled)
+        PrepareTick();
+        ExecuteTick(Time.fixedDeltaTime);
+    }
+
+    internal void UseExternalTick()
+    {
+        externallyTicked = true;
+    }
+
+    internal void PrepareTick()
+    {
+        if (activeSource == replaySource)
+            replaySource.PrepareTick();
+    }
+
+    internal void ExecuteTick(float step)
+    {
+        int tick = recording?.commands.Count ?? 0;
+        if (!activeSource.TryGetCommand(tick, step, out KartDriveCommand command))
         {
-            replaySource.HoldFinalPose();
-            return;
+            if (!playerSource.InputEnabled)
+            {
+                replaySource.HoldFinalPose();
+                return;
+            }
+
+            SwitchSource(playerSource);
+            playerSource.TryGetCommand(tick, step, out command);
         }
 
-        SwitchSource(playerSource);
-        activeSource.Tick(step);
+        recording?.commands.Add(command);
+        command.Execute(motor, step);
     }
 
     public void SetPlayerInputEnabled(bool enabled)
@@ -53,15 +87,25 @@ public sealed class KartCommandDriver : MonoBehaviour
 
     public void BeginRecording()
     {
-        if (activeSource != playerSource)
+        if (activeSource == replaySource)
             SwitchSource(playerSource);
 
-        playerSource.BeginRecording(Time.fixedDeltaTime);
+        recording = new KartReplay
+        {
+            startPosition = body.position,
+            startRotation = body.rotation,
+            hasInitialVelocities = true,
+            startLinearVelocity = body.linearVelocity,
+            startAngularVelocity = body.angularVelocity,
+            fixedStep = Time.fixedDeltaTime
+        };
     }
 
     public KartReplay EndRecording()
     {
-        return playerSource.EndRecording();
+        KartReplay replay = recording;
+        recording = null;
+        return replay;
     }
 
     public bool PlayReplay(KartReplay replay)
@@ -69,18 +113,17 @@ public sealed class KartCommandDriver : MonoBehaviour
         if (!replaySource.TryLoad(replay, Time.fixedDeltaTime))
             return false;
 
-        playerSource.DiscardRecording();
+        recording = null;
         SwitchSource(replaySource);
         return true;
     }
 
     private void SwitchSource(IKartDriveSource nextSource)
     {
-        if (isActiveAndEnabled)
-            activeSource.Deactivate();
+        if (activeSource == replaySource)
+            replaySource.ReleaseFinalPose();
 
         activeSource = nextSource;
-        if (isActiveAndEnabled)
-            activeSource.Activate();
+        playerSource.SetActive(isActiveAndEnabled && activeSource == playerSource);
     }
 }

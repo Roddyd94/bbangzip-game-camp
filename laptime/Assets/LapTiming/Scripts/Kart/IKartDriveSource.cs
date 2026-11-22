@@ -1,8 +1,5 @@
 internal interface IKartDriveSource
 {
-    void Activate();
-    void Deactivate();
-
-    /// <summary>현재 소스에 남은 주행 틱이 없으면 false를 반환합니다.</summary>
-    bool Tick(float fixedDeltaTime);
+    /// <summary>이번 물리 틱에서 실행할 커맨드를 가져옵니다.</summary>
+    bool TryGetCommand(int tick, float fixedDeltaTime, out KartDriveCommand command);
 }

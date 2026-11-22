@@ -8,10 +8,10 @@ public sealed class LapTimingSession : MonoBehaviour, IEventSubscriber<TrackGate
 
     [SerializeField, Min(1)] private int totalLaps = 3;
 
-    private KartCommandDriver commandDriver;
+    private RaceStarter raceStarter;
     private bool raceFinished;
     private int currentLap;
-    private int nextCheckpoint = 1;
+    private int nextCheckpoint = 1; // 다음에 통과해야 할 체크포인트 번호
     private double lapStartedAt;
     private double sectorStartedAt;
     private double raceStartedAt;
@@ -23,8 +23,7 @@ public sealed class LapTimingSession : MonoBehaviour, IEventSubscriber<TrackGate
         if (playerKart == null)
             return;
 
-        commandDriver = playerKart.GetComponent<KartCommandDriver>();
-        commandDriver?.BeginRecording();
+        raceStarter = GetComponent<RaceStarter>();
         EventBus.Instance.Publish(this, new EventData<GameStartData>(EventType.GameStarted, new GameStartData(playerKart, checkpoints.Length, totalLaps)));
     }
 
@@ -48,15 +47,8 @@ public sealed class LapTimingSession : MonoBehaviour, IEventSubscriber<TrackGate
         double now = Time.timeAsDouble;
         if (!gate.IsStartLine)
         {
-            if (currentLap > 0 && gate.GateIndex == nextCheckpoint && nextCheckpoint <= checkpoints.Length
-                && checkpoints[nextCheckpoint - 1] is Collider checkpoint && checkpoint != null
-                && checkpoint.gameObject == trigger.gameObject)
-            {
-                var sector = new SectorCheckData(playerKart, currentLap, nextCheckpoint, now - sectorStartedAt);
-                sectorStartedAt = now;
-                nextCheckpoint++;
-                EventBus.Instance.Publish(this, new EventData<SectorCheckData>(EventType.SectorChecked, sector));
-            }
+            if (currentLap > 0)
+                HandleCheckpoint(gate, trigger, now);
             return;
         }
 
@@ -71,6 +63,26 @@ public sealed class LapTimingSession : MonoBehaviour, IEventSubscriber<TrackGate
             return;
         }
 
+        HandleLapCrossing(now);
+    }
+
+    /// <summary>주행 중 체크포인트를 통과했을 때 구간 기록과 다음 체크포인트를 갱신합니다.</summary>
+    private void HandleCheckpoint(TrackGateTriggerData gate, TrackGateTrigger trigger, double now)
+    {
+        if (gate.GateIndex == nextCheckpoint && nextCheckpoint <= checkpoints.Length
+            && checkpoints[nextCheckpoint - 1] is Collider checkpoint && checkpoint != null
+            && checkpoint.gameObject == trigger.gameObject)
+        {
+            var sector = new SectorCheckData(playerKart, currentLap, nextCheckpoint, now - sectorStartedAt);
+            sectorStartedAt = now;
+            nextCheckpoint++;
+            EventBus.Instance.Publish(this, new EventData<SectorCheckData>(EventType.SectorChecked, sector));
+        }
+    }
+
+    /// <summary>주행 중 시작선을 다시 통과했을 때 현재 랩을 판정하고 다음 진행을 결정합니다.</summary>
+    private void HandleLapCrossing(double now)
+    {
         if (nextCheckpoint <= checkpoints.Length)
         {
             int expectedCheckpoint = nextCheckpoint;
@@ -89,15 +101,7 @@ public sealed class LapTimingSession : MonoBehaviour, IEventSubscriber<TrackGate
         bestLapTime = bestTime;
         if (currentLap >= totalLaps)
         {
-            raceFinished = true;
-            bool replayStarted = false;
-            if (commandDriver != null)
-            {
-                commandDriver.SetPlayerInputEnabled(false);
-                replayStarted = commandDriver.PlayReplay(commandDriver.EndRecording());
-            }
-            var finish = new RaceFinishData(playerKart, currentLap, lastTime, lastSectorTime, bestTime, now - raceStartedAt, replayStarted);
-            EventBus.Instance.Publish(this, new EventData<RaceFinishData>(EventType.RaceFinished, finish));
+            FinishRace(now, lastTime, lastSectorTime);
             return;
         }
 
@@ -108,5 +112,15 @@ public sealed class LapTimingSession : MonoBehaviour, IEventSubscriber<TrackGate
 
         var result = new LapCheckData(playerKart, currentLap, lapStartedAt, lastTime, lastSectorTime, bestTime);
         EventBus.Instance.Publish(this, new EventData<LapCheckData>(EventType.LapChecked, result));
+    }
+
+    private void FinishRace(double now, double lastLapTime, double lastSectorTime)
+    {
+        raceFinished = true;
+        bool replayStarted = raceStarter != null && raceStarter.PlayRaceReplay();
+
+        var finish = new RaceFinishData(playerKart, currentLap, lastLapTime, lastSectorTime,
+            bestLapTime ?? lastLapTime, now - raceStartedAt, replayStarted);
+        EventBus.Instance.Publish(this, new EventData<RaceFinishData>(EventType.RaceFinished, finish));
     }
 }

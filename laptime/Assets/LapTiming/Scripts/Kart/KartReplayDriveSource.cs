@@ -4,16 +4,15 @@ using UnityEngine;
 
 internal sealed class KartReplayDriveSource : IKartDriveSource
 {
-    private readonly KartMotor motor;
     private readonly Rigidbody body;
     private KartReplay replay;
     private int index;
+    private bool restorePending;
     private bool holdingFinalPose;
     private CollisionDetectionMode driveCollisionMode;
 
-    public KartReplayDriveSource(KartMotor motor, Rigidbody body)
+    public KartReplayDriveSource(Rigidbody body)
     {
-        this.motor = motor;
         this.body = body;
     }
 
@@ -25,12 +24,11 @@ internal sealed class KartReplayDriveSource : IKartDriveSource
 
         replay = recording;
         index = 0;
+        restorePending = true;
         return true;
     }
 
-    public void Activate() { }
-
-    public void Deactivate()
+    public void ReleaseFinalPose()
     {
         if (!holdingFinalPose)
             return;
@@ -40,15 +38,24 @@ internal sealed class KartReplayDriveSource : IKartDriveSource
         holdingFinalPose = false;
     }
 
-    public bool Tick(float step)
+    public void PrepareTick()
+    {
+        if (!restorePending)
+            return;
+
+        RestoreStartState();
+        restorePending = false;
+    }
+
+    public bool TryGetCommand(int tick, float fixedDeltaTime, out KartDriveCommand command)
     {
         if (index >= replay.commands.Count)
+        {
+            command = default;
             return false;
+        }
 
-        if (index == 0)
-            RestoreStartState();
-
-        replay.commands[index++].Execute(motor, step);
+        command = replay.commands[index++];
         return true;
     }
 

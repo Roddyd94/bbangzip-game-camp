@@ -5,7 +5,6 @@ using UnityEngine.Splines;
 [RequireComponent(typeof(KartMotor), typeof(Rigidbody))]
 public sealed class KartAiDriveSource : MonoBehaviour, IKartDriveSource
 {
-    private KartMotor motor;
     private Rigidbody body;
     private SplineContainer track;
     private float trackLength;
@@ -22,7 +21,7 @@ public sealed class KartAiDriveSource : MonoBehaviour, IKartDriveSource
         trackLength = track.CalculateLength();
     }
 
-    public void Activate()
+    internal void ResetProgress()
     {
         Vector3 position = track.transform.InverseTransformPoint(body.position);
         SplineUtility.GetNearestPoint(track.Spline, (Unity.Mathematics.float3)position, out _, out progress);
@@ -30,12 +29,13 @@ public sealed class KartAiDriveSource : MonoBehaviour, IKartDriveSource
         reverseFor = 0f;
     }
 
-    public void Deactivate() { }
-
-    public bool Tick(float fixedDeltaTime)
+    public bool TryGetCommand(int tick, float fixedDeltaTime, out KartDriveCommand command)
     {
         if (trackLength <= 0f)
+        {
+            command = new KartDriveCommand(tick, Vector2.zero);
             return true;
+        }
 
         Vector3 position = body.position;
         // Search around the last known point so nearby sections of the loop do not steal progress.
@@ -67,7 +67,7 @@ public sealed class KartAiDriveSource : MonoBehaviour, IKartDriveSource
         if (reverseFor > 0f)
         {
             reverseFor -= fixedDeltaTime;
-            new KartDriveCommand(0, new Vector2(-steer, -0.65f)).Execute(motor, fixedDeltaTime);
+            command = new KartDriveCommand(tick, new Vector2(-steer, -0.65f));
             return true;
         }
 
@@ -79,7 +79,7 @@ public sealed class KartAiDriveSource : MonoBehaviour, IKartDriveSource
         }
 
         float throttle = Mathf.Clamp((targetSpeed - speed) * 0.65f, -1f, 1f);
-        new KartDriveCommand(0, new Vector2(steer, throttle)).Execute(motor, fixedDeltaTime);
+        command = new KartDriveCommand(tick, new Vector2(steer, throttle));
         return true;
     }
 
@@ -90,7 +90,6 @@ public sealed class KartAiDriveSource : MonoBehaviour, IKartDriveSource
 
     private void Awake()
     {
-        motor = GetComponent<KartMotor>();
         body = GetComponent<Rigidbody>();
     }
 }
