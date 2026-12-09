@@ -13,12 +13,14 @@ public sealed class LapTimingSession : MonoBehaviour, IEventSubscriber<TrackGate
     private RaceStarter raceStarter;
     private bool raceFinished;
     private int currentLap;
-    private int nextCheckpoint = 1; // 다음에 통과해야 할 체크포인트 번호
+    private int nextCheckpoint; // 다음에 통과해야 할 체크포인트 번호
     private double lapStartedAt;
     private double sectorStartedAt;
     private double raceStartedAt;
 
     private double? bestLapTime;
+
+    private int FirstCheckpoint => checkpoints.Length > 0 ? 1 : 0;
 
     private void Start()
     {
@@ -57,6 +59,7 @@ public sealed class LapTimingSession : MonoBehaviour, IEventSubscriber<TrackGate
         if (currentLap == 0)
         {
             currentLap = 1;
+            nextCheckpoint = FirstCheckpoint;
             lapStartedAt = now;
             sectorStartedAt = now;
             raceStartedAt = now;
@@ -74,13 +77,13 @@ public sealed class LapTimingSession : MonoBehaviour, IEventSubscriber<TrackGate
         // TODO: 기대한 순번과 등록된 체크포인트가 모두 일치하는 통과만 처리하세요.
         // 유효한 통과의 구간 시간을 계산하고, 다음 구간에 사용할 상태를 갱신한 뒤 SectorChecked를 발행하세요.
 
-        if (gate.GateIndex != nextCheckpoint)
+        int checkpointIndex = gate.GateIndex - 1;
+        if (gate.GateIndex != nextCheckpoint || checkpointIndex < 0 || checkpointIndex >= checkpoints.Length)
             return;
 
-        if (gate.VehicleBody != playerKart)
-            return;
-
-        if (checkpoints.Length > gate.GateIndex - 1 && checkpoints[gate.GateIndex - 1]?.GetComponent<TrackGateTrigger>() != trigger)
+        Collider checkpoint = checkpoints[checkpointIndex];
+        if (checkpoint == null || !checkpoint.TryGetComponent(out TrackGateTrigger registeredTrigger)
+            || registeredTrigger != trigger)
             return;
 
         double sectionTime = now - sectorStartedAt;
@@ -110,11 +113,11 @@ public sealed class LapTimingSession : MonoBehaviour, IEventSubscriber<TrackGate
                     EventType.LapInvalidated,
                     new LapInvalidatedData(playerKart, currentLap, nextCheckpoint, lapStartedAt)));
 
-            nextCheckpoint = 1;
+            nextCheckpoint = FirstCheckpoint;
             return;
         }
 
-        nextCheckpoint = 1;
+        nextCheckpoint = FirstCheckpoint;
 
         double lapTime = now - lapStartedAt;
         double sectorTime = now - sectorStartedAt;

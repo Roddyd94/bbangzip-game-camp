@@ -4,7 +4,7 @@ using UnityEngine.Rendering;
 using UnityEngine.Splines;
 
 [ExecuteAlways]
-[RequireComponent(typeof(SplineContainer), typeof(MeshFilter), typeof(MeshRenderer))]
+[RequireComponent(typeof(MeshFilter), typeof(MeshRenderer))]
 [RequireComponent(typeof(MeshCollider))]
 public sealed class SplineBuilder : MonoBehaviour
 {
@@ -14,7 +14,7 @@ public sealed class SplineBuilder : MonoBehaviour
     [SerializeField, Tooltip("스플라인 단면에서 모델의 가로 및 높이 오프셋입니다.")]
     private Vector2 segmentOffset;
 
-    private SplineContainer splineContainer;
+    [SerializeField] private SplineContainer splineContainer;
     private MeshFilter meshFilter;
     private MeshRenderer meshRenderer;
     private MeshCollider meshCollider;
@@ -26,7 +26,6 @@ public sealed class SplineBuilder : MonoBehaviour
 
     private void OnEnable()
     {
-        splineContainer = GetComponent<SplineContainer>();
         meshFilter = GetComponent<MeshFilter>();
         meshRenderer = GetComponent<MeshRenderer>();
         meshCollider = GetComponent<MeshCollider>();

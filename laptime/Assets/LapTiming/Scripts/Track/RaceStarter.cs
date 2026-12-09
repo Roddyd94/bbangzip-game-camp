@@ -10,6 +10,7 @@ public sealed class RaceStarter : MonoBehaviour
     [SerializeField] private Rigidbody playerKart;
     [SerializeField] private KartCommandDriver aiKartPrefab;
     [SerializeField] private SplineContainer track;
+    [SerializeField] private MeshFilter road;
     [SerializeField] private BehaviorGraph aiBehavior;
     [SerializeField] private RaceCountdown countdown;
 
@@ -113,10 +114,10 @@ public sealed class RaceStarter : MonoBehaviour
 
     private void BuildRoadNavigation()
     {
-        if (!track.TryGetComponent(out MeshFilter road) || NavMesh.GetSettingsCount() == 0)
+        if (road == null || NavMesh.GetSettingsCount() == 0)
             return;
 
-        if (road.sharedMesh == null && track.TryGetComponent(out SplineBuilder builder))
+        if (road.sharedMesh == null && road.TryGetComponent(out SplineBuilder builder))
             builder.RebuildTrack();
         if (road.sharedMesh == null)
             return;
@@ -131,7 +132,7 @@ public sealed class RaceStarter : MonoBehaviour
                 area = 0
             }
         };
-        Bounds bounds = track.GetComponent<MeshRenderer>().bounds;
+        Bounds bounds = road.GetComponent<MeshRenderer>().bounds;
         bounds.Expand(4f);
         navigationData = NavMeshBuilder.BuildNavMeshData(NavMesh.GetSettingsByIndex(0), sources, bounds,
             Vector3.zero, Quaternion.identity);
